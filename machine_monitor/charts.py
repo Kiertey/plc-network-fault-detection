@@ -87,9 +87,13 @@ class Visualizer:
         plot.add_tools(HoverTool(tooltips=[("Signal", "@signal"), ("On from", "@start{0.00} s"),
                                            ("On until", "@end{0.00} s")]))
         if alarm_s is not None:
-            self._marker_line(plot, alarm_s, "Monitor alarm", "solid", 0.2)
+            # The labels point away from each other where the chart has enough room.
+            side = "right" if alarm_s > 0.2 * seconds else "left"
+            self._marker_line(plot, alarm_s, "Monitor alarm", "solid", 0.2, side)
         if plc_s is not None:
-            self._marker_line(plot, plc_s, "PLC fault flag", "dashed", 0.2, "right")
+            side = "left" if plc_s < 0.85 * seconds else "right"
+            early = alarm_s is not None and alarm_s <= 0.2 * seconds and side == "left"
+            self._marker_line(plot, plc_s, "PLC fault flag", "dashed", 1.2 if early else 0.2, side)
         plot.ygrid.grid_line_color = None
         self._place_legend(plot)
         return plot
