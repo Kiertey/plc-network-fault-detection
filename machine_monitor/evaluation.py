@@ -6,7 +6,7 @@ import math
 
 import pandas as pd
 
-from machine_monitor.config import MACHINE, RUN_NAMES, TEST_RUNS
+from machine_monitor.config import DELAY_RUNS, MACHINE, RUN_NAMES, TEST_RUNS
 from machine_monitor.exceptions import MonitorError
 from machine_monitor.sources import NetworkSource
 
@@ -177,6 +177,26 @@ class Evaluator:
         })
         flagged = self.others.groupby("run", sort=False)["alarm"].sum()
         return table.join(flagged.rename("Other parts flagged"))
+
+    def by_fault_type(self) -> pd.DataFrame:
+        """Compare monitor and PLC flag separately for delays and for all other faults."""
+        kind = self.faulty["run_id"].isin(DELAY_RUNS).map({True: "Delays", False: "Other faults"})
+        grouped = self.faulty.groupby(kind.rename("Fault type"))
+        return pd.DataFrame({"Faulty parts": grouped.size(), "Network monitor": grouped["alarm"].sum(),
+                             "PLC flag": grouped["plc_flag"].sum()})
+
+    def classification(self, detected: float, flagged: float) -> dict[str, float]:
+        """Return precision, recall, F1-score and specificity in percent.
+
+        'detected' is the number of flagged faulty parts, 'flagged' that of other flagged parts.
+        """
+        recall = detected / len(self.faulty)
+        precision = detected / (detected + flagged) if detected + flagged else 0.0
+        total = precision + recall
+        measures = {"Precision": precision, "Recall": recall,
+                    "F1-score": 2 * precision * recall / total if total else 0.0,
+                    "Specificity": 1 - flagged / len(self.others)}
+        return {name: value * 100 for name, value in measures.items()}
 
     def rates_of(self, counts: pd.DataFrame) -> pd.DataFrame:
         """Turn counts of several methods into percentages of the faulty and the other parts."""

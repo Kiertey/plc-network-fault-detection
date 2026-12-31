@@ -54,6 +54,11 @@ class SequenceDetector(BaseDetector):
 
     LOOK_AHEAD = 2  # how many later steps count as a skipped step
 
+    def __init__(self, model: NormalCycleModel, look_ahead: int = LOOK_AHEAD):
+        """Attach the model and choose how many later steps are checked."""
+        super().__init__(model)
+        self.look_ahead = look_ahead
+
     def check_step(self, step: int, previous_ms: float, observed: Event | None) -> Alarm | None:
         """Compare the name of the observed event with the expected one."""
         expected = self.expected_event(step)
@@ -61,7 +66,7 @@ class SequenceDetector(BaseDetector):
             return None
         if step in (0, len(self.model.order)):
             return Alarm("unexpected", observed.time_ms, expected, observed.name)
-        next_steps = self.model.order[step + 1: step + 1 + self.LOOK_AHEAD]
+        next_steps = self.model.order[step + 1: step + 1 + self.look_ahead]
         earliest = self.model.expected_time(step, previous_ms) - self.model.tolerances_ms[step]
         skipped = (observed.name in next_steps and observed.time_ms >= earliest)
         kind = "skipped" if skipped else "unexpected"

@@ -30,6 +30,20 @@ class EvaluatorTest(unittest.TestCase):
         lost = Evaluator(table, runs=(3,)).lost_time(normal_s=24.0).loc["Example"]
         self.assertEqual(lost.tolist(), [26.0, 6.0, 8.0])
 
+    def test_classification(self):
+        """The four measures match a small example calculated by hand."""
+        table = pd.DataFrame({"run_id": 3, "faulty": [True] * 4 + [False] * 5})
+        measures = Evaluator(table, runs=(3,)).classification(detected=3, flagged=1)
+        self.assertEqual([round(value, 1) for value in measures.values()], [75.0, 75.0, 75.0, 80.0])
+
+    def test_by_fault_type(self):
+        """Parts of a delay run are counted separately from all other faulty parts."""
+        table = pd.DataFrame({"run_id": [3, 4, 4, 4], "faulty": [True, True, True, False],
+                              "alarm": [True, True, True, True], "plc_flag": [True, False, False, False]})
+        result = Evaluator(table, runs=(3, 4)).by_fault_type()
+        self.assertEqual(result.loc["Delays"].tolist(), [2, 2, 0])
+        self.assertEqual(result.loc["Other faults"].tolist(), [1, 1, 1])
+
 
 class CountingTest(unittest.TestCase):
     """Check both ways of counting on two parts: the fault of part 2 is active during part 1."""

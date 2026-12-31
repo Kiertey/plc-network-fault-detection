@@ -13,6 +13,7 @@ SAMPLE_CAPTURE = NETWORK_DIR / "sample_run_01.pcapng"
 
 NORMAL_RUN = 1
 TEST_RUNS = (3, 4, 5, 6, 7, 9, 10, 11)
+DELAY_RUNS = (4, 7, 10)  # test runs in which signals only come too late
 TOLERANCE_FACTOR = 3.0  # tolerance = factor x largest deviation in the normal run
 
 RUN_NAMES = {
