@@ -56,7 +56,7 @@ def run(output: Path) -> dict[str, pd.DataFrame]:
         database.close()
 
     monitor = Evaluator(reference.evaluate(by_source["Network"]))
-    strict = Evaluator(reference.evaluate(by_source["Network"], strict=True))
+    retrospective = Evaluator(reference.evaluate(by_source["Network"], retrospective=True))
     from_log = Evaluator(reference.evaluate(by_source["PLC log"]))
     lost = monitor.lost_time(model.duration_ms / 1000)
     experiment = LearningExperiment([cycle for run_id in RUN_NAMES for cycle in cycles[run_id]],
@@ -66,9 +66,11 @@ def run(output: Path) -> dict[str, pd.DataFrame]:
     tables = {
         "source_comparison": comparison.round(1),
         "detection": pd.DataFrame(
-            {"Network monitor": monitor.monitor_rates(), "Network monitor, strict": strict.monitor_rates(),
-             "Monitor with PLC log": from_log.monitor_rates(), "PLC flag": monitor.plc_rates()},
-            index=["Injected faults detected", "Correct component named", "Other parts flagged"]),
+            {"Network monitor": monitor.monitor_rates(), "Monitor with PLC log": from_log.monitor_rates(),
+             "PLC flag": monitor.plc_rates()}, index=Evaluator.MEASURES),
+        "detection_retrospective": pd.DataFrame(
+            {"Network monitor": retrospective.monitor_rates(), "PLC flag": retrospective.plc_rates()},
+            index=Evaluator.MEASURES),
         "detection_by_run": monitor.per_run(),
         "lead_time": monitor.lead_summary().to_frame(),
         "lost_time": lost.round(1),
@@ -106,7 +108,7 @@ def main() -> int:
     except (MonitorError, FileNotFoundError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
-    for name in ("detection", "detection_by_run", "machine_learning"):
+    for name in ("detection", "detection_retrospective", "detection_by_run", "machine_learning"):
         print(f"\n{name.replace('_', ' ').capitalize()}\n{tables[name].to_string()}")
     print(f"\nAll results are stored in '{arguments.output}'.")
     return 0

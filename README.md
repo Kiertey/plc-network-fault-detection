@@ -10,14 +10,17 @@ The method is tested on the public DAYPSCI v1 dataset, which contains eleven run
 
 Eight test runs with 56 faulty and 144 other parts:
 
-| | Network monitor | Strict count | Fault flag of the PLC |
-|---|---|---|---|
-| Faults detected | 56 | 52 | 29 |
-| Correct component named | 56 | 52 | not available |
-| Other parts flagged | 2 | 8 | 0 |
+| | Network monitor | Fault flag of the PLC |
+|---|---|---|
+| Faulty parts detected | **52 of 56 (93 %)** | 26 of 56 (46 %) |
+| Faulty components named | 52 of 57 (91 %) | not available |
+| Parts with every fault named | 51 of 56 (91 %) | not available |
+| Other parts flagged | 8 of 144 (6 %) | 3 of 144 (2 %) |
 
-- The strict count credits an alarm to a fault only if it occurs in the cycle of the faulty part.
-- For the 29 faults found by both, the alarm came a median of 7.6 s before the fault flag of the PLC.
+- An alarm or PLC flag counts only for the part during which it was raised.
+- The other four faults also raised an alarm with the right component, but already during the part before. If the known fault times are used to assign these alarms afterwards, the monitor reaches 56 of 56 and flags 2 other parts, and the PLC reaches 29 of 56 and flags none. This retrospective count is not possible during operation.
+- One part has two faults. The monitor names one component per cycle, so it found only one of them.
+- For the 26 faults found by both, the alarm came a median of 7.7 s before the fault flag of the PLC. This is an earlier detection of an existing fault, not a prediction.
 - These rates are probably optimistic. The data of all runs had been explored before the test runs were set apart, and the machine is partly simulated. The notebooks discuss all limitations.
 
 ![Faults found in each test run](docs/images/faults_found_by_run.png)
@@ -26,9 +29,9 @@ Version 2 also compares the monitor with two machine learning methods (averages 
 
 | | Network monitor | Isolation Forest | Random Forest |
 |---|---|---|---|
-| Faults detected | 56 | 53 | 37 |
-| Correct component named | 56 | 20 | 26 |
-| Other parts flagged | 2 | 58 | 8 |
+| Faulty parts detected (of 56) | 52 | 48 | 36 |
+| Faulty components named (of 57) | 52 | 25 | 27 |
+| Other parts flagged (of 144) | 8 | 81 | 11 |
 
 ![Comparison of the methods](docs/images/method_comparison.png)
 
@@ -51,15 +54,17 @@ Run the complete analysis. All tables, charts and the SQLite database are writte
 python main.py
 ```
 
-Open the dashboard. It runs locally, opens in the browser and is stopped with Ctrl+C:
+Open the dashboard, which is built with Panel and Bokeh. It runs locally, opens in the browser and is stopped with Ctrl+C:
 
 ```
 python dashboard.py
 ```
 
-It shows the key results and the signals of any part, together with the alarm of the monitor and the fault flag of the PLC.
+It replays any recorded run part by part. The signals, the alarm of the monitor and the fault flag of the PLC appear at the moment at which they occurred. While the replay is paused, any part can be selected and is shown completely. The dashboard also contains the results of all test runs. It is not connected to a machine.
 
-![Dashboard with key results and the signals of one part](docs/images/dashboard.png)
+The layout follows the example [Model Serving Monitor](https://panel.holoviz.org/gallery/model_serving_monitor.html) in the app gallery of Panel.
+
+![Dashboard with the replay of a part in which valve YC+ is stuck off](docs/images/dashboard.png)
 
 Run the unit tests:
 
@@ -84,16 +89,18 @@ GitHub does not display the interactive Bokeh charts. They appear when a noteboo
 
 ```
 main.py                 runs the complete analysis
-dashboard.py            shows the results in the browser
+dashboard.py            replays the runs in the browser (Panel)
+machines/daypsci.json   settings of the monitored machine
 machine_monitor/
-    config.py           settings and component list
+    config.py           file locations and settings of the analysis
+    machine.py          reads and checks the machine file
     exceptions.py       own exception classes
     capture.py          reads network captures (pcapng)
     signals.py          decodes sensor and valve signals
     plc_log.py          reads and cleans the PLC event logs
     database.py         SQLite database through SQLAlchemy
     sources.py          network and PLC log as interchangeable sources
-    cycles.py           splits cycles and learns the normal cycle
+    cycles.py           splits cycles and learns the normal cycle (three tolerance models)
     detection.py        sequence and timing detectors
     diagnosis.py        names the failed component
     evaluation.py       compares results with the injected faults
@@ -105,6 +112,10 @@ data/plc_logs/          PLC event logs of the dataset
 data/network/           signal data extracted from the network captures
 docs/images/            images for this page
 ```
+
+## Settings for another machine
+
+Everything that belongs to the DAYPSCI station is in `machines/daypsci.json`: the network addresses and positions of the signals, their codes in the PLC log, the event that starts a cycle, and the valve behind each movement. A machine with a fixed step order can be described in a second file, which is selected through `MACHINE_FILE` in `config.py`. The names of the runs and the test runs are also set there. Only the DAYPSCI station has been tested.
 
 ## Data
 
