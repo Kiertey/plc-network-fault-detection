@@ -20,18 +20,21 @@ Eight test runs with 56 faulty and 144 other parts:
 - An alarm or PLC flag counts only for the part during which it was raised.
 - The other four faults also raised an alarm with the right component, but already during the part before. If the known fault times are used to assign these alarms afterwards, the monitor reaches 56 of 56 and flags 2 other parts, and the PLC reaches 29 of 56 and flags none. This retrospective count is not possible during operation.
 - One part has two faults. The monitor names one component per cycle, so it found only one of them.
+- The advantage over the PLC flag comes mainly from delays: 23 of 23 faulty parts against 1 of 23. For all other faults the monitor found 29 of 33 and the PLC flag 25 of 33. The control program does not supervise the duration of a step, so delays give it no reason to react.
 - For the 26 faults found by both, the alarm came a median of 7.7 s before the fault flag of the PLC. This is an earlier detection of an existing fault, not a prediction.
 - These rates are probably optimistic. The data of all runs had been explored before the test runs were set apart, and the machine is partly simulated. The notebooks discuss all limitations.
 
 ![Faults found in each test run](docs/images/faults_found_by_run.png)
 
-Version 2 also compares the monitor with two machine learning methods (averages of five repetitions):
+The monitor is also compared with a simple baseline, which only checks whether a cycle is finished in time, and in version 2 with two machine learning methods (averages of five repetitions):
 
-| | Network monitor | Isolation Forest | Random Forest |
-|---|---|---|---|
-| Faulty parts detected (of 56) | 52 | 48 | 36 |
-| Faulty components named (of 57) | 52 | 25 | 27 |
-| Other parts flagged (of 144) | 8 | 81 | 11 |
+| | Network monitor | Cycle time baseline | Isolation Forest | Random Forest |
+|---|---|---|---|---|
+| Faulty parts detected (of 56) | 52 | 46 | 48 | 36 |
+| Faulty components named (of 57) | 52 | 0 | 25 | 27 |
+| Other parts flagged (of 144) | 8 | 7 | 81 | 11 |
+
+The baseline finds most of the faulty parts, but it cannot name a component. For the 46 faults found by both, its alarm came a median of 13.4 s after that of the monitor.
 
 ![Comparison of the methods](docs/images/method_comparison.png)
 
@@ -48,7 +51,7 @@ pip install -r requirements.txt
 
 ## Usage
 
-Run the complete analysis. All tables, charts and the SQLite database are written to the folder `results`:
+Run the complete analysis, including the baseline, the machine learning comparison and the test of other settings. All tables, charts and the SQLite database are written to the folder `results`:
 
 ```
 python main.py
@@ -103,6 +106,8 @@ machine_monitor/
     cycles.py           splits cycles and learns the normal cycle (three tolerance models)
     detection.py        sequence and timing detectors
     diagnosis.py        names the failed component
+    baseline.py         cycle time limit as a simple comparison
+    variants.py         tests other detectors, tolerances and look-ahead steps
     evaluation.py       compares results with the injected faults
     learning.py         Isolation Forest and Random Forest
     charts.py           Bokeh charts

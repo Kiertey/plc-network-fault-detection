@@ -28,6 +28,7 @@ from machine_monitor.learning import LearningExperiment, format_trials
 from machine_monitor.plc_log import EventLogLoader
 from machine_monitor.signals import load_network_events
 from machine_monitor.sources import NetworkSource, PlcLogSource, compare_sources
+from machine_monitor.variants import VariantStudy
 
 
 def run(output: Path) -> dict[str, pd.DataFrame]:
@@ -52,6 +53,8 @@ def run(output: Path) -> dict[str, pd.DataFrame]:
         by_source = {source.name: diagnose_source(source, build_diagnoser(source))
                      for source in (network, log)}
         database.save("diagnoses", pd.concat(by_source.values(), ignore_index=True))
+        study = VariantStudy(network, reference)
+        baseline, variants = study.baseline(), study.table()
     finally:
         database.close()
 
@@ -63,6 +66,12 @@ def run(output: Path) -> dict[str, pd.DataFrame]:
                                     by_source["Network"], model, reference)
     trials = experiment.compare(seeds=range(5))
 
+    methods = trials | {"Cycle time baseline": pd.DataFrame([baseline.counts()])}
+    measures = {name: pd.DataFrame([monitor.classification(*pair) for pair in zip(
+        table["Faults detected"], table["Other parts flagged"])]).mean() for name, table in methods.items()}
+    measures["PLC flag"] = pd.Series(monitor.classification(
+        monitor.faulty["plc_flag"].sum(), monitor.others["plc_flag"].sum()))
+
     tables = {
         "source_comparison": comparison.round(1),
         "detection": pd.DataFrame(
@@ -72,9 +81,12 @@ def run(output: Path) -> dict[str, pd.DataFrame]:
             {"Network monitor": retrospective.monitor_rates(), "PLC flag": retrospective.plc_rates()},
             index=Evaluator.MEASURES),
         "detection_by_run": monitor.per_run(),
+        "detection_by_fault_type": monitor.by_fault_type(),
         "lead_time": monitor.lead_summary().to_frame(),
         "lost_time": lost.round(1),
-        "machine_learning": format_trials(trials),
+        "method_comparison": format_trials(methods),
+        "classification_measures": pd.DataFrame(measures).T.round(0).astype(int),
+        "design_variants": variants,
     }
     for name, table in tables.items():
         table.to_csv(output / f"{name}.csv")
@@ -108,7 +120,8 @@ def main() -> int:
     except (MonitorError, FileNotFoundError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
-    for name in ("detection", "detection_retrospective", "detection_by_run", "machine_learning"):
+    for name in ("detection", "detection_retrospective", "detection_by_run", "detection_by_fault_type",
+                 "method_comparison", "classification_measures", "design_variants"):
         print(f"\n{name.replace('_', ' ').capitalize()}\n{tables[name].to_string()}")
     print(f"\nAll results are stored in '{arguments.output}'.")
     return 0
