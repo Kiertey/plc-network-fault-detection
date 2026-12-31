@@ -1,0 +1,25 @@
+{
+  "name": "DAYPSCI part marking station",
+  "cyclic_frame_id": "8000",
+  "cycle_start": "YA+ on",
+  "ignored_events": ["B1 on"],
+  "on_at_start": ["B1", "a0", "b0", "c0"],
+  "chart_order": ["B1", "YA+", "YA-", "a0", "a1", "B2", "YB+", "YB-", "b0", "b1", "YC+", "YC-", "c0", "c1"],
+  "moved_by": {"a0 off": "YA+", "a1 off": "YA-", "b0 off": "YB+", "b1 off": "YB-", "c0 off": "YC+", "c1 off": "YC-"},
+  "components": [
+    {"name": "a0", "kind": "sensor", "description": "Loading cylinder A is retracted", "plc_code": 1, "sender": "e0:dc:a0:97:f9:4a", "byte": 1, "bit": 0},
+    {"name": "a1", "kind": "sensor", "description": "Loading cylinder A is extended", "plc_code": 2, "sender": "e0:dc:a0:97:f9:4a", "byte": 1, "bit": 1},
+    {"name": "b0", "kind": "sensor", "description": "Marking cylinder B is retracted", "plc_code": 3, "sender": "e0:dc:a0:97:f9:4a", "byte": 1, "bit": 2},
+    {"name": "b1", "kind": "sensor", "description": "Marking cylinder B is extended", "plc_code": 4, "sender": "e0:dc:a0:97:f9:4a", "byte": 1, "bit": 3},
+    {"name": "c0", "kind": "sensor", "description": "Ejection cylinder C is retracted", "plc_code": 5, "sender": "e0:dc:a0:97:f9:4a", "byte": 1, "bit": 4},
+    {"name": "c1", "kind": "sensor", "description": "Ejection cylinder C is extended", "plc_code": 6, "sender": "e0:dc:a0:97:f9:4a", "byte": 1, "bit": 5},
+    {"name": "B1", "kind": "sensor", "description": "Part is waiting at the loading position", "plc_code": 7, "sender": "e0:dc:a0:97:f9:4a", "byte": 1, "bit": 6},
+    {"name": "B2", "kind": "sensor", "description": "Part is present at the marking position", "plc_code": 8, "sender": "e0:dc:a0:97:f9:4a", "byte": 1, "bit": 7},
+    {"name": "YA+", "kind": "valve", "description": "Extends loading cylinder A", "plc_code": 1, "sender": "e0:dc:a0:8d:79:41", "byte": 0, "bit": 0},
+    {"name": "YA-", "kind": "valve", "description": "Retracts loading cylinder A", "plc_code": 2, "sender": "e0:dc:a0:8d:79:41", "byte": 0, "bit": 1},
+    {"name": "YB+", "kind": "valve", "description": "Extends marking cylinder B", "plc_code": 3, "sender": "e0:dc:a0:8d:79:41", "byte": 0, "bit": 2},
+    {"name": "YB-", "kind": "valve", "description": "Retracts marking cylinder B", "plc_code": 4, "sender": "e0:dc:a0:8d:79:41", "byte": 0, "bit": 3},
+    {"name": "YC+", "kind": "valve", "description": "Extends ejection cylinder C", "plc_code": 5, "sender": "e0:dc:a0:8d:79:41", "byte": 0, "bit": 4},
+    {"name": "YC-", "kind": "valve", "description": "Retracts ejection cylinder C", "plc_code": 6, "sender": "e0:dc:a0:8d:79:41", "byte": 0, "bit": 5}
+  ]
+}
