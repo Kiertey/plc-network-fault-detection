@@ -4,10 +4,12 @@ import struct
 
 import pandas as pd
 
-from machine_monitor.capture import CYCLIC_FRAME_ID, PROFINET_TYPE
-from machine_monitor.signals import CONTROLLER, Event
+from machine_monitor.capture import PROFINET_TYPE
+from machine_monitor.config import MACHINE
+from machine_monitor.signals import Event
 
 NORMAL_EXAMPLE = [("YA+ on", 0), ("a0 off", 200), ("a1 on", 2000), ("YA+ off", 2000)]
+
 
 def make_capture(frames: list[tuple[float, bytes]]) -> bytes:
     """Build a small pcapng file from (time, frame) pairs."""
@@ -28,9 +30,10 @@ def make_capture(frames: list[tuple[float, bytes]]) -> bytes:
 
 def make_frame(first_byte: int, valid: bool = True) -> bytes:
     """Build a PROFINET frame of the controller with one data byte."""
-    sender = bytes.fromhex(CONTROLLER.replace(":", ""))
+    controller = next(sender for (sender, _, _), name in MACHINE.layout.items() if name == "YA+")
+    sender = bytes.fromhex(controller.replace(":", ""))
     status = b"\x00\x00" + (b"\x35" if valid else b"\x31") + b"\x00"
-    return bytes(6) + sender + PROFINET_TYPE + CYCLIC_FRAME_ID + bytes([first_byte]) + bytes(39) + status
+    return bytes(6) + sender + PROFINET_TYPE + MACHINE.cyclic_frame_id + bytes([first_byte]) + bytes(39) + status
 
 
 def make_raw_rows(**changes) -> pd.DataFrame:

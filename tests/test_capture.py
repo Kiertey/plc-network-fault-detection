@@ -7,8 +7,9 @@ from pathlib import Path
 import pandas as pd
 
 from machine_monitor.capture import CaptureReader, payload_changes
+from machine_monitor.config import MACHINE
 from machine_monitor.exceptions import CaptureFormatError
-from machine_monitor.signals import LAYOUT, SignalDecoder
+from machine_monitor.signals import SignalDecoder
 from tests.helpers import make_capture, make_frame
 
 
@@ -49,6 +50,6 @@ class CaptureTest(unittest.TestCase):
         """The first payload sets the state, later ones create events."""
         changes, _ = self.read(make_capture(
             [(1.0, make_frame(0b01)), (2.0, make_frame(0b11)), (3.0, make_frame(0b10))]))
-        events = SignalDecoder(LAYOUT).decode(changes)
+        events = SignalDecoder(MACHINE.layout).decode(changes)
         self.assertEqual(events["event"].tolist(), ["YA- on", "YA+ off"])
         self.assertEqual(events["time_s"].tolist(), [2.0, 3.0])

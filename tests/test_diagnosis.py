@@ -2,7 +2,7 @@
 
 import unittest
 
-from machine_monitor.cycles import CycleSplitter, NormalCycleModel
+from machine_monitor.cycles import CycleSplitter, MadToleranceModel, NormalCycleModel, StepToleranceModel
 from machine_monitor.detection import SequenceDetector, TimingDetector
 from machine_monitor.diagnosis import FaultDiagnoser
 from machine_monitor.exceptions import MonitorError
@@ -45,6 +45,13 @@ class DiagnosisTest(unittest.TestCase):
     def test_tolerance(self):
         """The tolerance is the factor times the largest deviation."""
         self.assertEqual(self.model.tolerance_ms, 100)
+
+    def test_tolerance_variants(self):
+        """The variants give each step its own tolerance, but never less than the lower limit."""
+        slower = [("YA+ on", 0), ("a0 off", 200), ("a1 on", 2050), ("YA+ off", 2050)]
+        cycles = [make_cycle(*NORMAL_EXAMPLE), make_cycle(*NORMAL_EXAMPLE), make_cycle(*slower)]
+        self.assertEqual(StepToleranceModel(2).fit(cycles).tolerances_ms, [0, 20, 100, 20])
+        self.assertEqual(MadToleranceModel(2).fit(cycles).tolerances_ms, [0, 20, 20, 20])
 
     def test_different_orders_are_rejected(self):
         """The model needs one common step order."""
