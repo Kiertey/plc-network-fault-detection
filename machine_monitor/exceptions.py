@@ -23,5 +23,9 @@ class BatchMismatchError(MonitorError):
         super().__init__(f"{file_name}: {row_count} rows carry a wrong run number")
 
 
+class MachineFileError(MonitorError):
+    """Raised when a machine file is incomplete or contradicts itself."""
+
+
 class UnknownEventError(MonitorError):
     """Raised when an event code does not belong to a known component."""

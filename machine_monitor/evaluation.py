@@ -6,8 +6,7 @@ import math
 
 import pandas as pd
 
-from machine_monitor.config import RUN_NAMES, TEST_RUNS
-from machine_monitor.cycles import CycleSplitter
+from machine_monitor.config import MACHINE, RUN_NAMES, TEST_RUNS
 from machine_monitor.exceptions import MonitorError
 from machine_monitor.sources import NetworkSource
 
@@ -22,7 +21,7 @@ class ReferenceData:
         """Prepare the reference table from the PLC log."""
         parts = plc_log[plc_log["part_id"] > 0]
         self.clock_offset_s = clock_offset_s
-        self.starts = parts.loc[parts["event"] == CycleSplitter.START, ["run_id", "part_id", "time_s"]]
+        self.starts = parts.loc[parts["event"] == MACHINE.cycle_start, ["run_id", "part_id", "time_s"]]
         rows = []
         for (run_id, part_id), group in parts.groupby(["run_id", "part_id"]):
             marked = group[group["true_sensor"].notna() | group["true_valve"].notna()]
@@ -68,29 +67,42 @@ class ReferenceData:
         keys = zip(diagnoses["run_id"], diagnoses["cycle"])
         return pd.Series([labels[key] for key in keys], index=diagnoses.index, dtype=object)
 
-    def evaluate(self, diagnoses: pd.DataFrame, strict: bool = False) -> pd.DataFrame:
+    def evaluate(self, diagnoses: pd.DataFrame, retrospective: bool = False) -> pd.DataFrame:
         """Return one row per part with diagnosis, true fault and PLC flag.
 
-        In strict mode only rule 1 is used, so every alarm stays with the part of its cycle.
+        The main count uses rule 1 only: alarms and PLC flags count for the part during which
+        they were raised. The retrospective count adds rule 2 and gives them to the faulty part
+        whose fault was active. It needs the injection periods, which nobody knows during operation.
         """
         table = self._link_cycles(diagnoses)
         spans = table.groupby(["run_id", "part_id"]).agg(start_s=("start_s", "min"), end_s=("end_s", "max"))
         alarms = table.dropna(subset=["alarm_s"]).copy()
         alarms["cycle_part"] = alarms["part_id"]
-        if not strict:
+        if retrospective:
             alarms["part_id"] = [self._part_of_alarm(*row) for row in
                                  alarms[["run_id", "part_id", "alarm_s"]].itertuples(index=False)]
         first = (alarms.sort_values("alarm_s")
                  .drop_duplicates(["run_id", "part_id"])
                  [["run_id", "part_id", "cycle_part", "alarm_s", "kind", "component", "message"]])
-        result = (self.parts.merge(spans.reset_index(), on=["run_id", "part_id"], validate="1:1")
+        parts = self.parts if retrospective else self._flags_by_cycle()
+        result = (parts.merge(spans.reset_index(), on=["run_id", "part_id"], validate="1:1")
                   .merge(first, on=["run_id", "part_id"], how="left", validate="1:1"))
         result["alarm"] = result["alarm_s"].notna()
         result["plc_flag"] = result["plc_s"].notna()
         result["located"] = [name in injected for name, injected in
                              zip(result["component"], result["injected"])]
+        result["identified"] = [{name} == injected for name, injected in
+                                zip(result["component"], result["injected"])]
         result["lead_s"] = (result["plc_s"] - result["alarm_s"]).where(result["faulty"])
         return result
+
+    def _flags_by_cycle(self) -> pd.DataFrame:
+        """Return the parts with every PLC flag moved to the part during which it was raised."""
+        flags = self.parts[["run_id", "plc_s"]].dropna().sort_values("plc_s")
+        flags = pd.merge_asof(flags, self.starts.sort_values("time_s"),
+                              left_on="plc_s", right_on="time_s", by="run_id")
+        first = flags.groupby(["run_id", "part_id"], as_index=False)["plc_s"].min()
+        return self.parts.drop(columns="plc_s").merge(first, on=["run_id", "part_id"], how="left")
 
     def _part_of_alarm(self, run_id: int, part_id: int, alarm_s: float) -> int:
         """Return the faulty part whose fault was active, or the part of the cycle."""
@@ -105,11 +117,19 @@ class ReferenceData:
 class Evaluator:
     """Calculate the evaluation measures from the diagnosis results."""
 
+    MEASURES = ("Faulty parts detected", "Faulty components named",
+                "Parts with every fault named", "Other parts flagged")
+
     def __init__(self, results: pd.DataFrame, runs: tuple[int, ...] = TEST_RUNS):
         """Select the runs and split the results into faulty and other parts."""
         self.results = results[results["run_id"].isin(runs)]
         self.faulty = self.results[self.results["faulty"]]
         self.others = self.results[~self.results["faulty"]]
+
+    @property
+    def component_total(self) -> int:
+        """Return the number of injected component faults. One part can have several."""
+        return int(self.faulty["injected"].map(len).sum())
 
     @staticmethod
     def wilson(hits: int, total: int, z: float = 1.96) -> tuple[float, float]:
@@ -121,20 +141,29 @@ class Evaluator:
         half = z * math.sqrt(rate * (1 - rate) / total + spread / (4 * total)) / (1 + spread)
         return max(0.0, centre - half), min(1.0, centre + half)
 
-    def _rate(self, hits: pd.Series) -> str:
+    def _rate(self, count: int, total: int) -> str:
         """Format a rate with its count and interval."""
-        count, total = int(hits.sum()), len(hits)
         low, high = self.wilson(count, total)
         return f"{count} of {total} ({count / total:.0%}, interval {low:.0%} to {high:.0%})"
 
     def monitor_rates(self) -> list[str]:
-        """Return detection, location and other flagged parts of the monitor."""
-        return [self._rate(self.faulty["alarm"]), self._rate(self.faulty["located"]),
-                self._rate(self.others["alarm"])]
+        """Return the measures of the monitor in the order of MEASURES."""
+        return [self._rate(self.faulty["alarm"].sum(), len(self.faulty)),
+                self._rate(self.faulty["located"].sum(), self.component_total),
+                self._rate(self.faulty["identified"].sum(), len(self.faulty)),
+                self._rate(self.others["alarm"].sum(), len(self.others))]
 
     def plc_rates(self) -> list[str]:
         """Return the same measures for the PLC flag."""
-        return [self._rate(self.faulty["plc_flag"]), "not available", self._rate(self.others["plc_flag"])]
+        return [self._rate(self.faulty["plc_flag"].sum(), len(self.faulty)), "not available", "not available",
+                self._rate(self.others["plc_flag"].sum(), len(self.others))]
+
+    def counts(self) -> dict[str, float]:
+        """Return the main counts of a method, used to compare variants and methods."""
+        return {"Faults detected": self.faulty["alarm"].sum(),
+                "Components named": self.faulty["located"].sum(),
+                "Other parts flagged": self.others["alarm"].sum(),
+                "Median lead (s)": self.faulty["lead_s"].median()}
 
     def per_run(self) -> pd.DataFrame:
         """Return the counts for each run."""
@@ -143,7 +172,7 @@ class Evaluator:
             "Faults": grouped.size(),
             "Network monitor": grouped["alarm"].sum(),
             "PLC flag": grouped["plc_flag"].sum(),
-            "Component correct": grouped["located"].sum(),
+            "Components named": grouped["located"].sum(),
             "Median lead (s)": grouped["lead_s"].median().round(1),
         })
         flagged = self.others.groupby("run", sort=False)["alarm"].sum()
@@ -153,7 +182,7 @@ class Evaluator:
         """Turn counts of several methods into percentages of the faulty and the other parts."""
         return pd.DataFrame({
             "Faults detected": counts["Faults detected"] / len(self.faulty),
-            "Component correct": counts["Component correct"] / len(self.faulty),
+            "Components named": counts["Components named"] / self.component_total,
             "Other parts flagged": counts["Other parts flagged"] / len(self.others),
         }) * 100
 

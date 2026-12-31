@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from machine_monitor.config import SENSOR_CODES, VALVE_CODES
+from machine_monitor.config import MACHINE
 from machine_monitor.exceptions import BatchMismatchError, DatasetFormatError, UnknownEventError
 
 
@@ -53,8 +53,8 @@ class EventLogLoader:
             "gemma": raw["gemma"],
             "anomaly": raw["anomaly"],
             "plc_fault": raw["fault"],
-            "true_sensor": raw["FSx"].map(SENSOR_CODES),
-            "true_valve": raw["FCVx"].map(VALVE_CODES),
+            "true_sensor": raw["FSx"].map(MACHINE.plc_codes["sensor"]),
+            "true_valve": raw["FCVx"].map(MACHINE.plc_codes["valve"]),
         })
 
     @staticmethod
@@ -84,7 +84,7 @@ class EventLogLoader:
     def _event_names(raw: pd.DataFrame, file_name: str) -> pd.Series:
         """Translate the numeric codes into names such as 'a0 on' or 'YA+ off'."""
         names = pd.Series(index=raw.index, dtype=object)
-        for event_type, codes in ((1, SENSOR_CODES), (2, VALVE_CODES)):
+        for event_type, codes in ((1, MACHINE.plc_codes["sensor"]), (2, MACHINE.plc_codes["valve"])):
             rows = raw["event_type"] == event_type
             names[rows] = raw.loc[rows, "event_id"].map(codes)
         rows = raw["event_type"] == 3

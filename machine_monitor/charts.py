@@ -7,7 +7,7 @@ from bokeh.models import BoxAnnotation, ColumnDataSource, HoverTool, Label, Span
 from bokeh.plotting import figure
 from bokeh.transform import jitter
 
-from machine_monitor.config import RUN_NAMES
+from machine_monitor.config import MACHINE, RUN_NAMES
 from machine_monitor.signals import Event
 
 
@@ -16,8 +16,6 @@ class Visualizer:
 
     BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
     INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
-    SIGNALS = ["B1", "YA+", "YA-", "a0", "a1", "B2", "YB+", "YB-", "b0", "b1",
-               "YC+", "YC-", "c0", "c1"]
 
     def _figure(self, title: str, x_label: str, y_label: str, **options):
         """Return an empty chart with the common style."""
@@ -59,8 +57,7 @@ class Visualizer:
     @staticmethod
     def _on_periods(cycle: list[Event], end_ms: float) -> pd.DataFrame:
         """Return when each signal was on, from the start of loading to the given time."""
-        # Loading starts with a waiting part and all three cylinders retracted.
-        periods, started = [], {"B1": 0.0, "a0": 0.0, "b0": 0.0, "c0": 0.0}
+        periods, started = [], dict.fromkeys(MACHINE.on_at_start, 0.0)
         for event in cycle:
             if event.time_ms > end_ms:
                 break
@@ -79,10 +76,10 @@ class Visualizer:
         """Show which signals are on during the given time after the start of loading."""
         periods = self._on_periods(cycle, seconds * 1000)
         plot = self._figure(title, "Time since loading started (s)", "Signal", height=390,
-                            y_range=self.SIGNALS[::-1], x_range=(0, seconds))
-        valve = periods["signal"].str.startswith("Y")
+                            y_range=list(MACHINE.chart_order[::-1]), x_range=(0, seconds))
+        valve = periods["signal"].isin(MACHINE.plc_codes["valve"].values())
         for rows, color, label in ((~valve, self.BLUE, "Sensor on"), (valve, self.ORANGE, "Valve on")):
-            plot.hbar(y="signal", left="start", right="end", height=0.55, color=color,
+            plot.hbar(y="signal", left="start", right="end", height=0.55, color=color, name=label,
                       legend_label=label, source=ColumnDataSource(periods[rows]))
         plot.add_tools(HoverTool(tooltips=[("Signal", "@signal"), ("On from", "@start{0.00} s"),
                                            ("On until", "@end{0.00} s")]))
@@ -95,6 +92,32 @@ class Visualizer:
             early = alarm_s is not None and alarm_s <= 0.2 * seconds and side == "left"
             self._marker_line(plot, plc_s, "PLC fault flag", "dashed", 1.2 if early else 0.2, side)
         plot.ygrid.grid_line_color = None
+        self._place_legend(plot)
+        return plot
+
+    def reveal_timeline(self, plot, cycle: list[Event], seconds: float) -> None:
+        """Show a finished timeline only up to the given time, as if the machine were still running."""
+        periods = self._on_periods(cycle, seconds * 1000)
+        valve = periods["signal"].isin(MACHINE.plc_codes["valve"].values())
+        for rows, label in ((~valve, "Sensor on"), (valve, "Valve on")):
+            plot.select_one({"name": label}).data_source.data = periods[rows].to_dict("list")
+        for marker in (*plot.select({"type": Span}), *plot.select({"type": Label})):
+            position = marker.location if isinstance(marker, Span) else marker.x
+            marker.visible = position <= seconds
+
+    def cycle_times(self, parts: pd.DataFrame, normal_s: float):
+        """Show how long the machine needed for each part, compared with a normal cycle."""
+        plot = self._figure("Cycle time of each part", "Part number", "Cycle time (s)", height=360)
+        for alarm, color, label in ((False, self.BLUE, "No alarm"), (True, self.ORANGE, "Alarm")):
+            source = ColumnDataSource(parts[parts["alarm"] == alarm][["part_id", "cycle_s"]])
+            plot.vbar(x="part_id", top="cycle_s", width=0.7, color=color, source=source, name=label,
+                      legend_label=label)
+        plot.line([0.4, parts["part_id"].max() + 0.6], normal_s, color=self.INK, line_width=1.5,
+                  line_dash="dashed", legend_label=f"Normal cycle {normal_s:.1f} s")
+        plot.add_tools(HoverTool(tooltips=[("Part", "@part_id"), ("Cycle time", "@cycle_s{0.0} s")]))
+        plot.x_range.start, plot.x_range.end = 0.4, parts["part_id"].max() + 0.6
+        plot.y_range.start, plot.y_range.end = 0, parts["cycle_s"].max() * 1.1
+        plot.xgrid.grid_line_color = None
         self._place_legend(plot)
         return plot
 
@@ -122,7 +145,7 @@ class Visualizer:
         """Compare the faults found by the monitor and by the PLC in each run."""
         rows = summary.index.tolist()[::-1]
         source = ColumnDataSource(summary.reset_index(names="run"))
-        plot = self._figure("Injected faults found in the test runs", "Number of parts with an injected fault",
+        plot = self._figure("Faulty parts found in the test runs", "Number of parts with an injected fault",
                             "", y_range=rows, height=420, x_range=(0, summary["Faults"].max() + 1))
         for column_name, color, shift in (("Network monitor", self.BLUE, 0.19), ("PLC flag", self.ORANGE, -0.19)):
             offset = [(run, shift) for run in source.data["run"]]

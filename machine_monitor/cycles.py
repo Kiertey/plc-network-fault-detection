@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from machine_monitor.config import TOLERANCE_FACTOR
+from machine_monitor.config import MACHINE, TOLERANCE_FACTOR
 from machine_monitor.exceptions import MonitorError
 from machine_monitor.signals import Event
 
@@ -22,15 +22,17 @@ class Cycle:
 class CycleSplitter:
     """Cut a continuous stream of events into machine cycles."""
 
-    START, IGNORED = "YA+ on", "B1 on"
+    def __init__(self, start: str = MACHINE.cycle_start, ignored: tuple[str, ...] = MACHINE.ignored_events):
+        """Set the event that opens a cycle and the events that are left out."""
+        self.start, self.ignored = start, ignored
 
     def split(self, events: list[Event]) -> list[Cycle]:
         """Return the cycles in their order. Events before the first start are dropped."""
         cycles = []
         for event in events:
-            if event.name == self.START:
+            if event.name == self.start:
                 cycles.append(Cycle(event.time_ms, []))
-            if cycles and event.name != self.IGNORED:
+            if cycles and event.name not in self.ignored:
                 cycles[-1].events.append(Event(event.name, event.time_ms - cycles[-1].start_ms))
         return cycles
 
@@ -57,9 +59,15 @@ class NormalCycleModel:
         )
         self.usual_gap = [0.0] + gaps.median().tolist()
         self.deviations = gaps - gaps.median()
-        self.tolerance_ms = self.tolerance_factor * float(self.deviations.abs().max().max())
+        self.tolerances_ms = [0.0] + self._tolerances(self.deviations).tolist()
+        self.tolerance_ms = max(self.tolerances_ms)
         self.duration_ms = float(pd.Series([cycle[-1].time_ms for cycle in cycles]).median())
         return self
+
+    def _tolerances(self, deviations: pd.DataFrame) -> pd.Series:
+        """Return the tolerance of each step: here the same value for all steps."""
+        largest = deviations.abs().max()
+        return pd.Series(self.tolerance_factor * largest.max(), index=largest.index)
 
     def expected_time(self, step: int, previous_ms: float) -> float:
         """Return when a step is usually due, given the time of the step before it."""
@@ -73,3 +81,30 @@ class NormalCycleModel:
             "usual_gap_ms": self.usual_gap,
             "largest_deviation_ms": [0.0] + self.deviations.abs().max().tolist(),
         })
+
+
+class StepToleranceModel(NormalCycleModel):
+    """Variant with a separate tolerance for each step, based on its largest deviation."""
+
+    def __init__(self, tolerance_factor: float = TOLERANCE_FACTOR, smallest_ms: float = 20.0):
+        """Choose the factor and a lower limit for steps that hardly vary."""
+        super().__init__(tolerance_factor)
+        self.smallest_ms = smallest_ms
+
+    def _tolerances(self, deviations: pd.DataFrame) -> pd.Series:
+        """Return the tolerance of each step."""
+        return (self.tolerance_factor * self._spread(deviations)).clip(lower=self.smallest_ms)
+
+    def _spread(self, deviations: pd.DataFrame) -> pd.Series:
+        """Return the largest deviation of each step."""
+        return deviations.abs().max()
+
+
+class MadToleranceModel(StepToleranceModel):
+    """Variant based on the median absolute deviation (MAD), which ignores single outliers."""
+
+    NORMAL_SCALE = 1.4826  # makes the MAD comparable with a standard deviation
+
+    def _spread(self, deviations: pd.DataFrame) -> pd.Series:
+        """Return the scaled median absolute deviation of each step."""
+        return self.NORMAL_SCALE * deviations.abs().median()

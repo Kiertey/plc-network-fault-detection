@@ -7,14 +7,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from machine_monitor.config import RUN_NAMES, SENSOR_CODES, VALVE_CODES
+from machine_monitor.config import MACHINE, RUN_NAMES
 
-CONTROLLER = "e0:dc:a0:8d:79:41"  # sends the valve commands
-MACHINE = "e0:dc:a0:97:f9:4a"     # sends the sensor states
-LAYOUT = {
-    **{(MACHINE, 1, bit): name for bit, name in enumerate(SENSOR_CODES.values())},
-    **{(CONTROLLER, 0, bit): name for bit, name in enumerate(VALVE_CODES.values())},
-}
 
 @dataclass(frozen=True)
 class Event:
@@ -48,7 +42,7 @@ class SignalDecoder:
 
 def load_network_events(folder: Path) -> pd.DataFrame:
     """Decode the stored payload changes of all runs."""
-    decoder = SignalDecoder(LAYOUT)
+    decoder = SignalDecoder(MACHINE.layout)
     events = pd.concat(
         [decoder.decode(pd.read_csv(folder / f"run_{run_id:02d}.csv")).assign(run_id=run_id)
          for run_id in RUN_NAMES], ignore_index=True)
