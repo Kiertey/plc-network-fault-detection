@@ -51,6 +51,16 @@ Run the complete analysis. All tables, charts and the SQLite database are writte
 python main.py
 ```
 
+Open the dashboard. It runs locally, opens in the browser and is stopped with Ctrl+C:
+
+```
+python dashboard.py
+```
+
+It shows the key results and the signals of any part, together with the alarm of the monitor and the fault flag of the PLC.
+
+![Dashboard with key results and the signals of one part](docs/images/dashboard.png)
+
 Run the unit tests:
 
 ```
@@ -74,6 +84,7 @@ GitHub does not display the interactive Bokeh charts. They appear when a noteboo
 
 ```
 main.py                 runs the complete analysis
+dashboard.py            shows the results in the browser
 machine_monitor/
     config.py           settings and component list
     exceptions.py       own exception classes
