@@ -4,7 +4,7 @@ import unittest
 
 import pandas as pd
 
-from machine_monitor.evaluation import Evaluator
+from machine_monitor.evaluation import Evaluator, ReferenceData
 
 
 class EvaluatorTest(unittest.TestCase):
@@ -29,3 +29,37 @@ class EvaluatorTest(unittest.TestCase):
             "lead_s": [8.0, float("nan"), float("nan")]})
         lost = Evaluator(table, runs=(3,)).lost_time(normal_s=24.0).loc["Example"]
         self.assertEqual(lost.tolist(), [26.0, 6.0, 8.0])
+
+
+class CountingTest(unittest.TestCase):
+    """Check both ways of counting on two parts: the fault of part 2 is active during part 1."""
+
+    def setUp(self):
+        """Create a log in which part 2 has two faults, and an alarm and a PLC flag during part 1."""
+        nothing = float("nan")
+        log = pd.DataFrame({
+            "run_id": 3, "part_id": [1, 2, 2, 2], "event": ["YA+ on", "B1 on", "B1 on", "YA+ on"],
+            "time_s": [0.0, 20.0, 21.0, 30.0], "true_sensor": [nothing, "a1", "a1", "a1"],
+            "true_valve": [nothing, "YB+", "YB+", "YB+"], "anomaly": 0, "plc_fault": [0, 0, 1, 0]})
+        diagnoses = pd.DataFrame({
+            "source": "Network", "run_id": 3, "cycle": [1, 2], "start_s": [0.0, 30.0], "duration_s": 24.0,
+            "alarm_s": [20.5, nothing], "kind": ["unexpected", None], "component": ["a1", None], "message": ""})
+        reference = ReferenceData(log, pd.Series({3: 0.0}))
+        self.main = Evaluator(reference.evaluate(diagnoses), runs=(3,))
+        self.later = Evaluator(reference.evaluate(diagnoses, retrospective=True), runs=(3,))
+
+    def test_main_count(self):
+        """Alarm and PLC flag count for the part during which they were raised."""
+        self.assertEqual((self.main.faulty["alarm"].sum(), self.main.others["alarm"].sum()), (0, 1))
+        self.assertEqual((self.main.faulty["plc_flag"].sum(), self.main.others["plc_flag"].sum()), (0, 1))
+
+    def test_retrospective_count(self):
+        """Alarm and PLC flag count for the part whose fault was active."""
+        self.assertEqual((self.later.faulty["alarm"].sum(), self.later.others["alarm"].sum()), (1, 0))
+        self.assertEqual((self.later.faulty["plc_flag"].sum(), self.later.others["plc_flag"].sum()), (1, 0))
+
+    def test_two_faults_in_one_part(self):
+        """One named component is correct but does not identify both faults."""
+        self.assertEqual(self.later.component_total, 2)
+        self.assertEqual(self.later.faulty["located"].sum(), 1)
+        self.assertEqual(self.later.faulty["identified"].sum(), 0)
