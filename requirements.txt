@@ -1,6 +1,8 @@
-# Tested with Python 3.13, pandas 3.1.2, SQLAlchemy 2.1.10, Bokeh 3.10.2 and scikit-learn 1.10.0
+# Tested with Python 3.13, pandas 3.1.2, SQLAlchemy 2.1.10, Bokeh 3.10.2, Panel 1.12.0 and scikit-learn 1.10.0
 pandas>=2.2
 SQLAlchemy>=2.0
 bokeh>=3.4
+panel>=1.12
+linkify-it-py>=2.2.1,<3  # Panel needs it for text; markdown-it-py does not work with version 3
 scikit-learn>=1.5
 jupyterlab
