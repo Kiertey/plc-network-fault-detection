@@ -6,9 +6,10 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from machine_monitor.config import NORMAL_RUN, RUN_NAMES, TOLERANCE_FACTOR
+from machine_monitor.config import MACHINE, NORMAL_RUN, RUN_NAMES
 from machine_monitor.cycles import CycleSplitter, NormalCycleModel
 from machine_monitor.detection import Alarm, BaseDetector, SequenceDetector, TimingDetector
+from machine_monitor.machine import MachineProfile
 from machine_monitor.signals import Event
 from machine_monitor.sources import SignalSource
 
@@ -25,13 +26,10 @@ class Diagnosis:
 class FaultDiagnoser:
     """Combine the detectors and name the component that probably failed."""
 
-    # This sensor goes off when the cylinder starts to move because of this valve.
-    MOVED_BY = {"a0 off": "YA+", "a1 off": "YA-", "b0 off": "YB+",
-                "b1 off": "YB-", "c0 off": "YC+", "c1 off": "YC-"}
-
-    def __init__(self, detectors: list[BaseDetector]):
-        """Set the detectors that are combined."""
+    def __init__(self, detectors: list[BaseDetector], machine: MachineProfile = MACHINE):
+        """Set the detectors that are combined and the machine they watch."""
         self.detectors = detectors
+        self.machine = machine
 
     def diagnose(self, cycle: list[Event]) -> Diagnosis:
         """Return the diagnosis for one cycle."""
@@ -45,13 +43,12 @@ class FaultDiagnoser:
     def _component(self, alarm: Alarm) -> str:
         """Apply the three rules to an alarm."""
         if alarm.kind in ("overdue", "skipped"):
-            return self.MOVED_BY.get(alarm.expected, alarm.expected.split()[0])
+            return self.machine.moved_by.get(alarm.expected, alarm.expected.split()[0])
         return alarm.observed.split()[0]
 
-    @staticmethod
-    def _message(alarm: Alarm, component: str) -> str:
+    def _message(self, alarm: Alarm, component: str) -> str:
         """Explain an alarm in one sentence."""
-        kind = "valve" if component.startswith("Y") else "sensor"
+        kind = self.machine.kind(component)
         reason = {
             "overdue": f"step '{alarm.expected}' did not arrive in time",
             "skipped": f"step '{alarm.expected}' was skipped, '{alarm.observed}' came instead",
@@ -61,11 +58,14 @@ class FaultDiagnoser:
         return f"Check {kind} {component}: {reason} ({alarm.time_ms / 1000:.1f} s after loading started)."
 
 
-def build_diagnoser(source: SignalSource, factor: float = TOLERANCE_FACTOR,
+def build_diagnoser(source: SignalSource, model: NormalCycleModel | None = None,
                     detector_classes: tuple = (SequenceDetector, TimingDetector)) -> FaultDiagnoser:
-    """Learn the normal cycle of a source and create its diagnoser."""
+    """Learn the normal cycle of a source and create its diagnoser.
+
+    Another model or other detectors can be passed to test a variant.
+    """
     cycles = [cycle.events for cycle in CycleSplitter().split(source.events(NORMAL_RUN))]
-    model = NormalCycleModel(factor).fit(cycles)
+    model = (model or NormalCycleModel()).fit(cycles)
     return FaultDiagnoser([detector(model) for detector in detector_classes])
 
 

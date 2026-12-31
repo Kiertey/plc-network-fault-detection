@@ -62,7 +62,7 @@ class SequenceDetector(BaseDetector):
         if step in (0, len(self.model.order)):
             return Alarm("unexpected", observed.time_ms, expected, observed.name)
         next_steps = self.model.order[step + 1: step + 1 + self.LOOK_AHEAD]
-        earliest = self.model.expected_time(step, previous_ms) - self.model.tolerance_ms
+        earliest = self.model.expected_time(step, previous_ms) - self.model.tolerances_ms[step]
         skipped = (observed.name in next_steps and observed.time_ms >= earliest)
         kind = "skipped" if skipped else "unexpected"
         return Alarm(kind, observed.time_ms, expected, observed.name)
@@ -77,9 +77,10 @@ class TimingDetector(BaseDetector):
             return None  # the time between two cycles depends on the arrival of parts
         expected = self.model.order[step]
         usual = self.model.expected_time(step, previous_ms)
-        latest = usual + self.model.tolerance_ms
+        tolerance = self.model.tolerances_ms[step]
+        latest = usual + tolerance
         if observed is None or observed.time_ms > latest:
             return Alarm("overdue", latest, expected, observed.name if observed else None)
-        if observed.name == expected and observed.time_ms < usual - self.model.tolerance_ms:
+        if observed.name == expected and observed.time_ms < usual - tolerance:
             return Alarm("early", observed.time_ms, expected, observed.name)
         return None

@@ -8,9 +8,8 @@ from collections.abc import Callable, Iterable
 import pandas as pd
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 
-from machine_monitor.config import COMPONENTS, NORMAL_RUN, TEST_RUNS
+from machine_monitor.config import COMPONENTS, MACHINE, NORMAL_RUN, TEST_RUNS
 from machine_monitor.cycles import NormalCycleModel
-from machine_monitor.diagnosis import FaultDiagnoser
 from machine_monitor.evaluation import Evaluator, ReferenceData
 from machine_monitor.signals import Event
 
@@ -25,7 +24,7 @@ class CycleFeatures:
         """Use the normal cycle as the point of comparison."""
         self.model = model
         self.usual_counts = self._count(Event(name, 0.0) for name in model.order)
-        gap_components = {f"gap before {name}": FaultDiagnoser.MOVED_BY.get(name, name.split()[0])
+        gap_components = {f"gap before {name}": MACHINE.moved_by.get(name, name.split()[0])
                           for name in model.order[1:]}
         count_components = {f"changes of {name}": name for name in COMPONENTS["name"]}
         self.component_of = gap_components | count_components  # feature name -> component
@@ -153,14 +152,8 @@ class LearningExperiment:
         return table
 
     def summarise(self, table: pd.DataFrame) -> dict[str, float]:
-        """Return the measures of one set of diagnoses on the test runs."""
-        normal_count = Evaluator(self.reference.evaluate(table))
-        strict_count = Evaluator(self.reference.evaluate(table, strict=True))
-        return {"Faults detected": normal_count.faulty["alarm"].sum(),
-                "Component correct": normal_count.faulty["located"].sum(),
-                "Component correct, strict": strict_count.faulty["located"].sum(),
-                "Other parts flagged": normal_count.others["alarm"].sum(),
-                "Median lead (s)": normal_count.faulty["lead_s"].median()}
+        """Return the main counts of one set of diagnoses on the test runs."""
+        return Evaluator(self.reference.evaluate(table)).counts()
 
     def compare(self, seeds: Iterable[int]) -> dict[str, pd.DataFrame]:
         """Return the measures of every method, with one row per repetition."""

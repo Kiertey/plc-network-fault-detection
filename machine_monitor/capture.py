@@ -8,11 +8,12 @@ from pathlib import Path
 
 import pandas as pd
 
+from machine_monitor.config import MACHINE
 from machine_monitor.exceptions import CaptureFormatError
 
 PROFINET_TYPE = b"\x88\x92"
-CYCLIC_FRAME_ID = b"\x80\x00"
 DATA_VALID = 0x04  # bit in the status byte near the end of each frame
+
 
 class CaptureReader:
     """Read the frames of a pcapng file one after the other."""
@@ -66,12 +67,13 @@ class CaptureReader:
         return 10**6
 
 
-def payload_changes(frames: Iterator[tuple[float, bytes]]) -> tuple[pd.DataFrame, dict]:
+def payload_changes(frames: Iterator[tuple[float, bytes]],
+                    frame_id: bytes = MACHINE.cyclic_frame_id) -> tuple[pd.DataFrame, dict]:
     """Return the changed payloads and a short summary of the capture."""
     last_payload, last_time = {}, {}
     rows, frame_count, longest_gap = [], 0, 0.0
     for moment, frame in frames:
-        if frame[12:14] != PROFINET_TYPE or frame[14:16] != CYCLIC_FRAME_ID:
+        if frame[12:14] != PROFINET_TYPE or frame[14:16] != frame_id:
             continue
         if not frame[-2] & DATA_VALID:
             continue
